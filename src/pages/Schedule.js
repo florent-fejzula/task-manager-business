@@ -25,23 +25,58 @@ const labels = {
   sunday: "Sunday",
 };
 
+// Each store has its own weekly schedule doc in the `schedule` collection.
+// Diamond Mall keeps the original "current" doc so existing data stays put.
+const stores = [
+  { id: "diamond", label: "Diamond Mall", docId: "current" },
+  { id: "city", label: "City Mall", docId: "cityMall" },
+];
+
+const STORE_PREF_KEY = "schedule.store";
+
+function loadStorePref() {
+  try {
+    const saved = localStorage.getItem(STORE_PREF_KEY);
+    return stores.some((s) => s.id === saved) ? saved : stores[0].id;
+  } catch {
+    return stores[0].id;
+  }
+}
+
+function saveStorePref(id) {
+  try {
+    localStorage.setItem(STORE_PREF_KEY, id);
+  } catch {
+    // Storage blocked (private mode etc.): the choice just isn't remembered.
+  }
+}
+
 function Schedule() {
   const { userData } = useAuth();
   const currentUserName = userData?.name || userData?.email || "";
-  const [schedule, setSchedule] = useState({});
+  const [activeStoreId, setActiveStoreId] = useState(loadStorePref);
+  const [schedules, setSchedules] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // 🔹 Fetch schedule once (no DataContext)
+  const activeStore = stores.find((s) => s.id === activeStoreId);
+  const schedule = schedules[activeStoreId] || {};
+  const hasEntries = Object.values(schedule).some(
+    (v) => typeof v === "string" && v.trim()
+  );
+
+  // 🔹 Fetch every store's schedule once (no DataContext)
   useEffect(() => {
-    const fetchSchedule = async () => {
+    const fetchSchedules = async () => {
       try {
-        const snap = await getDoc(doc(db, "schedule", "current"));
-        if (snap.exists()) {
-          setSchedule(snap.data());
-        } else {
-          setSchedule({});
-        }
+        const snaps = await Promise.all(
+          stores.map((s) => getDoc(doc(db, "schedule", s.docId)))
+        );
+        const loaded = {};
+        stores.forEach((s, i) => {
+          loaded[s.id] = snaps[i].exists() ? snaps[i].data() : {};
+        });
+        setSchedules(loaded);
       } catch (err) {
         console.error("Error fetching schedule:", err);
       } finally {
@@ -49,13 +84,21 @@ function Schedule() {
       }
     };
 
-    fetchSchedule();
+    fetchSchedules();
   }, []);
 
+  const selectStore = (id) => {
+    setActiveStoreId(id);
+    saveStorePref(id);
+  };
+
   const handleChange = (day, slot, value) => {
-    setSchedule((prev) => ({
+    setSchedules((prev) => ({
       ...prev,
-      [`${day}${slot}`]: value,
+      [activeStoreId]: {
+        ...prev[activeStoreId],
+        [`${day}${slot}`]: value,
+      },
     }));
   };
 
@@ -63,26 +106,33 @@ function Schedule() {
     e.preventDefault();
     setSaving(true);
     try {
-      await setDoc(doc(db, "schedule", "current"), schedule, { merge: true });
-      alert("✅ Schedule saved!");
+      await setDoc(doc(db, "schedule", activeStore.docId), schedule, {
+        merge: true,
+      });
+      alert(`✅ ${activeStore.label} schedule saved!`);
     } catch (err) {
       console.error("Error saving schedule:", err);
-      alert("❌ Failed to save schedule.");
+      alert(`❌ Failed to save ${activeStore.label} schedule.`);
     } finally {
       setSaving(false);
     }
   };
 
   const handleReset = async () => {
-    if (!window.confirm("Are you sure you want to reset the schedule?")) return;
+    if (
+      !window.confirm(
+        `Are you sure you want to reset the ${activeStore.label} schedule?`
+      )
+    )
+      return;
     setSaving(true);
     try {
-      await setDoc(doc(db, "schedule", "current"), {});
-      setSchedule({});
-      alert("✅ Schedule reset successfully!");
+      await setDoc(doc(db, "schedule", activeStore.docId), {});
+      setSchedules((prev) => ({ ...prev, [activeStoreId]: {} }));
+      alert(`✅ ${activeStore.label} schedule reset successfully!`);
     } catch (err) {
       console.error("Error resetting schedule:", err);
-      alert("❌ Failed to reset schedule.");
+      alert(`❌ Failed to reset ${activeStore.label} schedule.`);
     } finally {
       setSaving(false);
     }
@@ -111,6 +161,10 @@ function Schedule() {
     );
   }
 
+  const today = new Date()
+    .toLocaleDateString("en-US", { weekday: "long" })
+    .toLowerCase();
+
   return (
     <div className="max-w-3xl mx-auto">
       <PageHeader
@@ -119,57 +173,88 @@ function Schedule() {
         backLabel="← Back to All Tasks"
       />
 
-      {/* Show schedule instantly, highlight current day */}
-      <div className="space-y-1.5 mb-6">
-        {days.map((day) => {
-          const today = new Date()
-            .toLocaleDateString("en-US", { weekday: "long" })
-            .toLowerCase();
-          const isToday = day === today;
-
+      {/* Store switch: each store has its own schedule */}
+      <div
+        role="tablist"
+        aria-label="Store"
+        className="flex gap-1 p-1 mb-4 bg-gray-100 rounded-lg"
+      >
+        {stores.map((s) => {
+          const isActive = s.id === activeStoreId;
           return (
-            <div
-              key={day}
-              className={`rounded-lg p-2.5 transition ${
-                isToday
-                  ? "bg-indigo-50 border-l-4 border-indigo-600 shadow-sm"
-                  : "bg-transparent"
+            <button
+              key={s.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => selectStore(s.id)}
+              className={`flex-1 py-2 rounded-md text-sm font-medium transition ${
+                isActive
+                  ? "bg-white text-indigo-700 shadow-sm"
+                  : "text-gray-600 hover:text-gray-900"
               }`}
             >
-              <h2
-                className={`font-semibold mb-1 ${
-                  isToday ? "text-indigo-700 text-lg" : "text-[#442ad7]"
-                }`}
-              >
-                {labels[day]}:
-              </h2>
-              <ul className="text-sm text-gray-800 ml-2 list-disc pl-4">
-                {day === "sunday" ? (
-                  schedule[day] && <li>{highlightUser(schedule[day])}</li>
-                ) : (
-                  <>
-                    {schedule[`${day}1`] && (
-                      <li>1: {highlightUser(schedule[`${day}1`])}</li>
-                    )}
-                    {schedule[`${day}Mid`] && (
-                      <li>- {highlightUser(schedule[`${day}Mid`])}</li>
-                    )}
-                    {schedule[`${day}2`] && (
-                      <li>2: {highlightUser(schedule[`${day}2`])}</li>
-                    )}
-                  </>
-                )}
-              </ul>
-            </div>
+              🏬 {s.label}
+            </button>
           );
         })}
       </div>
+
+      {/* Show schedule instantly, highlight current day */}
+      {hasEntries ? (
+        <div className="space-y-1.5 mb-6">
+          {days.map((day) => {
+            const isToday = day === today;
+
+            return (
+              <div
+                key={day}
+                className={`rounded-lg p-2.5 transition ${
+                  isToday
+                    ? "bg-indigo-50 border-l-4 border-indigo-600 shadow-sm"
+                    : "bg-transparent"
+                }`}
+              >
+                <h2
+                  className={`font-semibold mb-1 ${
+                    isToday ? "text-indigo-700 text-lg" : "text-[#442ad7]"
+                  }`}
+                >
+                  {labels[day]}:
+                </h2>
+                <ul className="text-sm text-gray-800 ml-2 list-disc pl-4">
+                  {day === "sunday" ? (
+                    schedule[day] && <li>{highlightUser(schedule[day])}</li>
+                  ) : (
+                    <>
+                      {schedule[`${day}1`] && (
+                        <li>1: {highlightUser(schedule[`${day}1`])}</li>
+                      )}
+                      {schedule[`${day}Mid`] && (
+                        <li>- {highlightUser(schedule[`${day}Mid`])}</li>
+                      )}
+                      {schedule[`${day}2`] && (
+                        <li>2: {highlightUser(schedule[`${day}2`])}</li>
+                      )}
+                    </>
+                  )}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-center text-sm text-gray-500 mb-6 py-6">
+          No {activeStore.label} schedule yet.
+          {userData?.role === "manager" && " Fill it in below."}
+        </p>
+      )}
 
       {/* Editable form for managers */}
       {userData?.role === "manager" && (
         <form onSubmit={handleSubmit} className="space-y-4">
           <h2 className="text-lg font-semibold text-center mb-2">
-            ✏️ Edit Schedule
+            ✏️ Edit {activeStore.label} Schedule
           </h2>
 
           {days.map((day) => (
@@ -216,14 +301,15 @@ function Schedule() {
             disabled={saving}
             className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded"
           >
-            {saving ? "Saving..." : "Save Schedule"}
+            {saving ? "Saving..." : `Save ${activeStore.label}`}
           </button>
           <button
             type="button"
             onClick={handleReset}
+            disabled={saving}
             className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded ml-4"
           >
-            Reset Schedule
+            Reset {activeStore.label}
           </button>
         </form>
       )}
