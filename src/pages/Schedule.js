@@ -1,6 +1,7 @@
 // Schedule.js
 import { useEffect, useState } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
+import { Clock } from "lucide-react";
 import { db } from "../firebase/firebase";
 import PageHeader from "../components/PageHeader";
 import { useAuth } from "../context/AuthContext";
@@ -32,6 +33,40 @@ const stores = [
   { id: "city", label: "City Mall", docId: "cityMall" },
 ];
 
+// Who saved a store's schedule last, and when. Stored on the same doc as the
+// shifts, but kept apart from them in the page state.
+const META_FIELDS = ["updatedAt", "updatedBy", "updatedByUid"];
+
+function splitScheduleDoc(data) {
+  const entries = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!META_FIELDS.includes(key)) entries[key] = value;
+  }
+  return {
+    entries,
+    meta: {
+      updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : null,
+      updatedBy: data.updatedBy || "",
+    },
+  };
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+
+// "today at 14:32", "yesterday at 09:05", "Sun 20.12 at 18:41"
+function formatUpdated(date) {
+  const now = new Date();
+  const dayStart = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const daysAgo = Math.round((dayStart(now) - dayStart(date)) / 86400000);
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  if (daysAgo === 0) return `today at ${time}`;
+  if (daysAgo === 1) return `yesterday at ${time}`;
+  const weekday = date.toLocaleDateString("en-GB", { weekday: "short" });
+  const year =
+    date.getFullYear() === now.getFullYear() ? "" : `.${date.getFullYear()}`;
+  return `${weekday} ${pad(date.getDate())}.${pad(date.getMonth() + 1)}${year} at ${time}`;
+}
+
 const STORE_PREF_KEY = "schedule.store";
 
 function loadStorePref() {
@@ -52,15 +87,17 @@ function saveStorePref(id) {
 }
 
 function Schedule() {
-  const { userData } = useAuth();
+  const { currentUser, userData } = useAuth();
   const currentUserName = userData?.name || userData?.email || "";
   const [activeStoreId, setActiveStoreId] = useState(loadStorePref);
   const [schedules, setSchedules] = useState({});
+  const [metas, setMetas] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const activeStore = stores.find((s) => s.id === activeStoreId);
   const schedule = schedules[activeStoreId] || {};
+  const activeMeta = metas[activeStoreId] || {};
   const hasEntries = Object.values(schedule).some(
     (v) => typeof v === "string" && v.trim()
   );
@@ -72,11 +109,17 @@ function Schedule() {
         const snaps = await Promise.all(
           stores.map((s) => getDoc(doc(db, "schedule", s.docId)))
         );
-        const loaded = {};
+        const loadedEntries = {};
+        const loadedMetas = {};
         stores.forEach((s, i) => {
-          loaded[s.id] = snaps[i].exists() ? snaps[i].data() : {};
+          const { entries, meta } = splitScheduleDoc(
+            snaps[i].exists() ? snaps[i].data() : {}
+          );
+          loadedEntries[s.id] = entries;
+          loadedMetas[s.id] = meta;
         });
-        setSchedules(loaded);
+        setSchedules(loadedEntries);
+        setMetas(loadedMetas);
       } catch (err) {
         console.error("Error fetching schedule:", err);
       } finally {
@@ -102,13 +145,31 @@ function Schedule() {
     }));
   };
 
+  // Fields written with every save/reset, so the page can say who changed
+  // the schedule last.
+  const updateStamp = () => ({
+    updatedAt: serverTimestamp(),
+    updatedBy: currentUserName,
+    updatedByUid: currentUser?.uid || "",
+  });
+
+  const markUpdated = () => {
+    setMetas((prev) => ({
+      ...prev,
+      [activeStoreId]: { updatedAt: new Date(), updatedBy: currentUserName },
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
     try {
-      await setDoc(doc(db, "schedule", activeStore.docId), schedule, {
-        merge: true,
-      });
+      await setDoc(
+        doc(db, "schedule", activeStore.docId),
+        { ...schedule, ...updateStamp() },
+        { merge: true }
+      );
+      markUpdated();
       alert(`✅ ${activeStore.label} schedule saved!`);
     } catch (err) {
       console.error("Error saving schedule:", err);
@@ -127,8 +188,9 @@ function Schedule() {
       return;
     setSaving(true);
     try {
-      await setDoc(doc(db, "schedule", activeStore.docId), {});
+      await setDoc(doc(db, "schedule", activeStore.docId), updateStamp());
       setSchedules((prev) => ({ ...prev, [activeStoreId]: {} }));
+      markUpdated();
       alert(`✅ ${activeStore.label} schedule reset successfully!`);
     } catch (err) {
       console.error("Error resetting schedule:", err);
@@ -170,7 +232,7 @@ function Schedule() {
       <PageHeader
         title="📅 Weekly Schedule"
         backTo="/"
-        backLabel="← Back to All Tasks"
+        backLabel="Go to All Tasks →"
       />
 
       {/* Store switch: each store has its own schedule */}
@@ -199,6 +261,25 @@ function Schedule() {
           );
         })}
       </div>
+
+      {/* Last change to this store's schedule */}
+      {activeMeta.updatedAt && (
+        <p className="flex items-center justify-center gap-1.5 -mt-1 mb-4 text-xs text-gray-500">
+          <Clock size={13} aria-hidden="true" className="shrink-0" />
+          <span>
+            Last updated {formatUpdated(activeMeta.updatedAt)}
+            {activeMeta.updatedBy && (
+              <>
+                {" "}
+                by{" "}
+                <span className="font-medium text-gray-700">
+                  {activeMeta.updatedBy}
+                </span>
+              </>
+            )}
+          </span>
+        </p>
+      )}
 
       {/* Show schedule instantly, highlight current day */}
       {hasEntries ? (

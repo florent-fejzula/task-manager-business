@@ -47,18 +47,18 @@ function SideMenu() {
           </button>
           <nav className="flex flex-col gap-6 mt-6">
             <Link
-              to="/"
-              onClick={() => setOpen(false)}
-              className="text-blue-600 hover:underline"
-            >
-              Home
-            </Link>
-            <Link
               to="/schedule"
               onClick={() => setOpen(false)}
               className="text-blue-600 hover:underline"
             >
               🗓️ Schedule
+            </Link>
+            <Link
+              to="/"
+              onClick={() => setOpen(false)}
+              className="text-blue-600 hover:underline"
+            >
+              Tasks
             </Link>
             <Link
               to="/settings"

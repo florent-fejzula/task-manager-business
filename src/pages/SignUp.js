@@ -15,7 +15,7 @@ function SignUp() {
 
     try {
       await createUserWithEmailAndPassword(auth, email, password);
-      navigate("/");
+      navigate("/schedule");
     } catch (err) {
       setError(err.message);
     }

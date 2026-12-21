@@ -15,7 +15,7 @@ function Login() {
 
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      navigate("/");
+      navigate("/schedule");
     } catch (err) {
       setError(err.message);
     }

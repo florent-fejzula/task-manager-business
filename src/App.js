@@ -5,6 +5,7 @@ import {
   Route,
   Navigate,
   Link,
+  useLocation,
 } from "react-router-dom";
 
 import { doc, getDoc } from "firebase/firestore";
@@ -48,6 +49,16 @@ function TaskDetailWithSettings({ userId }) {
   return <TaskDetail collapseSubtasks={settings?.collapseCompletedSubtasks} />;
 }
 
+// Opening the app (a fresh load at "/", e.g. from the home-screen icon) lands
+// on the schedule. Links to "/" inside the app still show the task list:
+// react-router only gives the very first location of a fresh load the
+// "default" key.
+function HomeRoute({ children }) {
+  const location = useLocation();
+  if (location.key === "default") return <Navigate to="/schedule" replace />;
+  return children;
+}
+
 function App() {
   const [triggerFetch, setTriggerFetch] = useState(false);
   const { currentUser, userData } = useAuth();
@@ -62,7 +73,7 @@ function App() {
               path="/"
               element={
                 currentUser ? (
-                  <>
+                  <HomeRoute>
                     <PageHeader
                       title="Task Manager B1.2"
                       subtitle="Stay on top of your goals, one task at a time."
@@ -92,7 +103,7 @@ function App() {
                         userId={currentUser.uid}
                       />
                     </div>
-                  </>
+                  </HomeRoute>
                 ) : (
                   <Navigate to="/login" />
                 )
@@ -151,18 +162,23 @@ function App() {
               path="/settings"
               element={currentUser ? <Settings /> : <Navigate to="/login" />}
             />
-            <Route path="/schedule" element={<Schedule />} />
+            <Route
+              path="/schedule"
+              element={currentUser ? <Schedule /> : <Navigate to="/login" />}
+            />
             <Route
               path="/login"
-              element={!currentUser ? <Login /> : <Navigate to="/" />}
+              element={!currentUser ? <Login /> : <Navigate to="/schedule" />}
             />
             <Route
               path="/signup"
-              element={!currentUser ? <SignUp /> : <Navigate to="/" />}
+              element={!currentUser ? <SignUp /> : <Navigate to="/schedule" />}
             />
             <Route
               path="/forgot-password"
-              element={!currentUser ? <ForgotPassword /> : <Navigate to="/" />}
+              element={
+                !currentUser ? <ForgotPassword /> : <Navigate to="/schedule" />
+              }
             />
           </Routes>
         </div>
