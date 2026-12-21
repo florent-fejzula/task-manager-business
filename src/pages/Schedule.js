@@ -308,15 +308,13 @@ function Schedule() {
                     schedule[day] && <li>{highlightUser(schedule[day])}</li>
                   ) : (
                     <>
-                      {schedule[`${day}1`] && (
-                        <li>1: {highlightUser(schedule[`${day}1`])}</li>
-                      )}
+                      {/* 1st and 2nd shift always show, even when empty, so
+                          a gap is visible; the mid shift is optional. */}
+                      <li>1: {highlightUser(schedule[`${day}1`])}</li>
                       {schedule[`${day}Mid`] && (
                         <li>- {highlightUser(schedule[`${day}Mid`])}</li>
                       )}
-                      {schedule[`${day}2`] && (
-                        <li>2: {highlightUser(schedule[`${day}2`])}</li>
-                      )}
+                      <li>2: {highlightUser(schedule[`${day}2`])}</li>
                     </>
                   )}
                 </ul>
