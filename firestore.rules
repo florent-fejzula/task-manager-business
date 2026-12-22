@@ -13,16 +13,30 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-    function isManager() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'manager';
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // Profiles (name, role) are created by hand in the console, never by the
-    // app, so nobody can grant themselves the manager role from the client.
+    // A login alone gives no access: the person needs an active profile,
+    // which only a manager can create (Admin page -> manageUsers function).
+    function isMember() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && profile().role in ['employee', 'manager']
+        && profile().get('disabled', false) != true;
+    }
+
+    function isManager() {
+      return isMember() && profile().role == 'manager';
+    }
+
+    // Profiles (name, role, disabled) are written only by the manageUsers
+    // Cloud Function, never by the app, so nobody can grant themselves access
+    // or the manager role from the client.
     match /users/{uid} {
-      allow read: if signedIn();
+      // Your own profile is always readable so the app can tell you whether
+      // you have access.
+      allow read: if isOwner(uid) || isMember();
       allow write: if false;
 
       // Per-user preferences
@@ -33,15 +47,15 @@ service cloud.firestore {
 
     match /tasks/{taskId} {
       allow read: if isManager()
-        || (signedIn() && resource.data.assignedTo == request.auth.uid);
+        || (isMember() && resource.data.assignedTo == request.auth.uid);
 
       // Employees can add tasks for themselves only
       allow create: if isManager()
-        || (signedIn() && request.resource.data.assignedTo == request.auth.uid);
+        || (isMember() && request.resource.data.assignedTo == request.auth.uid);
 
       // Employees can edit their own tasks but not hand them to someone else
       allow update: if isManager()
-        || (signedIn()
+        || (isMember()
             && resource.data.assignedTo == request.auth.uid
             && request.resource.data.assignedTo == request.auth.uid);
 
@@ -49,7 +63,7 @@ service cloud.firestore {
     }
 
     match /schedule/{doc} {
-      allow read: if signedIn();
+      allow read: if isMember();
       allow write: if isManager();
     }
   }

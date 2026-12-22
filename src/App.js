@@ -15,8 +15,9 @@ import { useAuth } from "./context/AuthContext";
 import SideMenu from "./pages/sideMenu";
 import TaskList from "./components/TaskList";
 import TaskDetail from "./components/TaskDetail/TaskDetail";
-import SignUp from "./pages/SignUp";
 import Login from "./pages/Login";
+import Logout from "./pages/Logout";
+import Admin from "./pages/Admin";
 import ForgotPassword from "./pages/ForgotPassword";
 import Schedule from "./pages/Schedule";
 import Settings from "./pages/Settings";
@@ -59,9 +60,40 @@ function HomeRoute({ children }) {
   return children;
 }
 
+// Shown to someone who can log in but has no active profile (never added
+// by a manager, or their login was turned off). Firestore rules block their
+// data reads anyway; this just explains why the app is empty.
+function NoAccess({ email }) {
+  return (
+    <div className="max-w-sm mx-auto text-center py-10">
+      <h1 className="text-xl font-bold mb-2">No access</h1>
+      <p className="text-sm text-gray-600 mb-4">
+        {email ? <strong>{email}</strong> : "This account"} isn't on the team.
+        Ask a manager to give you access.
+      </p>
+      <Logout />
+    </div>
+  );
+}
+
 function App() {
   const [triggerFetch, setTriggerFetch] = useState(false);
   const { currentUser, userData } = useAuth();
+  const hasAccess =
+    !!userData &&
+    userData.disabled !== true &&
+    ["employee", "manager"].includes(userData.role);
+  const isManager = hasAccess && userData.role === "manager";
+
+  if (currentUser && !hasAccess) {
+    return (
+      <Router>
+        <div className="min-h-screen bg-soft text-primary font-sans px-3 py-3 sm:px-4 sm:py-6">
+          <NoAccess email={currentUser.email} />
+        </div>
+      </Router>
+    );
+  }
 
   return (
     <Router>
@@ -171,8 +203,14 @@ function App() {
               element={!currentUser ? <Login /> : <Navigate to="/schedule" />}
             />
             <Route
-              path="/signup"
-              element={!currentUser ? <SignUp /> : <Navigate to="/schedule" />}
+              path="/admin"
+              element={
+                isManager ? (
+                  <Admin />
+                ) : (
+                  <Navigate to={currentUser ? "/schedule" : "/login"} />
+                )
+              }
             />
             <Route
               path="/forgot-password"
@@ -180,6 +218,8 @@ function App() {
                 !currentUser ? <ForgotPassword /> : <Navigate to="/schedule" />
               }
             />
+            {/* Old links (e.g. the removed /signup) and typos */}
+            <Route path="*" element={<Navigate to="/schedule" replace />} />
           </Routes>
         </div>
       </div>

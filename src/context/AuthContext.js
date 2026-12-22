@@ -17,19 +17,24 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
+      // Load the profile before publishing the user, so the app never
+      // renders a logged-in user without their profile (that state means
+      // "no access").
+      let profile = null;
       if (user) {
-        const userRef = doc(db, "users", user.uid);
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          setUserData(userSnap.data());
-        } else {
-          console.warn("User data not found in Firestore.");
-          setUserData(null);
+        try {
+          const userSnap = await getDoc(doc(db, "users", user.uid));
+          if (userSnap.exists()) {
+            profile = userSnap.data();
+          } else {
+            console.warn("User data not found in Firestore.");
+          }
+        } catch (err) {
+          console.error("Error loading profile:", err);
         }
-      } else {
-        setUserData(null);
       }
+      setCurrentUser(user);
+      setUserData(profile);
       setLoading(false);
     });
     return unsub;

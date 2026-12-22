@@ -9,6 +9,9 @@ if (!admin.apps.length) {
 
 const db = admin.firestore();
 
+// Team & logins for the Admin page (managers only)
+exports.manageUsers = require("./users").manageUsers;
+
 // ✅ Recurring tasks: spawn new occurrence every X days (title gets date)
 exports.handleRecurringTasks = onSchedule("every day 00:05", async () => {
   const nowMs = Date.now();

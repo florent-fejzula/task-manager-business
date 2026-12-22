@@ -67,6 +67,15 @@ function SideMenu() {
             >
               Settings
             </Link>
+            {userData?.role === "manager" && (
+              <Link
+                to="/admin"
+                onClick={() => setOpen(false)}
+                className="text-blue-600 hover:underline"
+              >
+                🔐 Admin
+              </Link>
+            )}
             <Logout onLogout={() => setOpen(false)} />
           </nav>
         </div>
